@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: hosting-bot
+    runtime: docker
+    plan: starter
+    healthCheckPath: /
+    disk:
+      name: botdata
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: OWNER_ID
+        sync: false
+      - key: ADMIN_ID
+        sync: false
+      - key: ZAPUPI_API_KEY
+        sync: false
+      - key: DATA_DIR
+        value: /var/data
