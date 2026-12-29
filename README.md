@@ -1,12 +1,11 @@
 # ARU / FRANK Chatbot — Telegram Bot (Music + VC + Clones)
 
-All-in-one Telegram bot: music search/download, group voice chat, clone bots, AI chat, tools, string-session mini-app.
+All-in-one Telegram bot: music search/download, group voice chat, clone bots, AI chat, tools, string session (/genstring).
 
 ## Performance & Safety fixes (v2 — Dec 2026)
 
 - **Base64 images removed** from source → `main.py` ~146 KB lighter, faster import & lower RAM.
 - **Hardcoded API keys removed** (security). Use env vars only.
-- String-session page now uses pure CSS art (no binary bloat).
 - Startup & memory footprint improved. Future-ready structure notes below.
 
 ## Quick start (Local / VPS)
@@ -28,14 +27,13 @@ python main.py
 | Variable | Required | Description |
 |---|---|---|
 | `BOT_TOKEN` | ✅ | BotFather token |
-| `MUSIC_API_KEY` | recommended | [alonexraj free key](https://api.alonexraj.shop/account) — comma se multiple |
+| `MUSIC_API_KEY` (also accepts `RITESH_API_KEY`, `RUHI_API_KEY`, `YT_API_KEY`, `YOUTUBE_API_KEY`, `ANNIE_API_KEY`) | recommended | [alonexraj free key](https://api.alonexraj.shop/account) — comma se multiple |
 | `RITESH_API_KEY` | VC / YT | riteshyt API key (no hardcoded fallback) |
 | `TG_API_ID` / `TG_API_HASH` | VC / userbot | my.telegram.org |
 | `ASSISTANT_SESSION` | VC | Telethon string session |
 | `DATA_DIR` | — | DB path (Render: `/data`) |
 | `MISSTU_API_KEY` / `GEMINI_KEYS` | — | AI chat |
 | `MONGO_URL` | recommended | permanent storage (Atlas) |
-| `SESSION_SITE_URL` | — | Public URL (Render auto) |
 | `SUPERVISOR` | — | set `0` to disable auto-restart parent |
 
 ## Music tips
@@ -57,6 +55,11 @@ python main.py
 5. Health check path is `/health` — keep it lightweight.
 
 ## Changelog (this patch)
+- **music_vc.py full fix**: solid skip (loader cancel + gen lock), autoplay by user mind (Hindi/Bhojpuri/English + mood), network retries, clear admin-privilege help, no random VC leave while queue/auto still has work
+- **main.py**: music search network retries (3x), clearer ChatAdminRequired message
+
+## Changelog (previous)
+
 - Removed ~146 KB of embedded base64 JPEG from `_WEB_HTML`
 - Replaced with lightweight CSS art (same visual spirit, zero binary)
 - Removed hardcoded `RITESH_API_KEY` from `music_vc.py`
