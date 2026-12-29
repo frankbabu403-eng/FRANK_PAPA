@@ -1,6 +1,8 @@
-pyTelegramBotAPI
-Flask
-psutil
-requests
-python-dotenv
-qrcode[pil]
+python-telegram-bot>=21,<23
+httpx>=0.27,<1
+telethon>=1.36
+pillow>=10
+py-tgcalls>=2.0,<3
+edge-tts>=6.1
+pymongo>=4.6,<5
+yt-dlp

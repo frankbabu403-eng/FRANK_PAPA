@@ -1,21 +1,30 @@
 services:
   - type: web
-    name: hosting-bot
+    name: aiko-telegram-bot
     runtime: docker
-    plan: starter
-    healthCheckPath: /
-    disk:
-      name: botdata
-      mountPath: /var/data
-      sizeGB: 1
+    plan: starter            # Disk chahiye to paid plan; free me data restart pe ud jata hai
+    healthCheckPath: /health
+    autoDeploy: true
     envVars:
       - key: BOT_TOKEN
-        sync: false
-      - key: OWNER_ID
-        sync: false
-      - key: ADMIN_ID
-        sync: false
-      - key: ZAPUPI_API_KEY
-        sync: false
+        sync: false          # Render dashboard me daalo (BotFather token)
       - key: DATA_DIR
-        value: /var/data
+        value: /data
+      - key: TG_API_ID
+        sync: false
+      - key: TG_API_HASH
+        sync: false
+      - key: MISSTU_API_KEY
+        sync: false
+      - key: GEMINI_KEYS
+        sync: false
+      - key: ASSISTANT_SESSION
+        sync: false
+      - key: MUSIC_API_KEY
+        sync: false
+      - key: MONGO_URL
+        sync: false          # Render dashboard me apna MongoDB Atlas connection string daalo (permanent data)
+    disk:
+      name: botdata
+      mountPath: /data
+      sizeGB: 1
