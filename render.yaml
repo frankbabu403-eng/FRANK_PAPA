@@ -24,6 +24,10 @@ services:
         sync: false
       - key: RITESH_API_KEY
         sync: false
+      - key: API_ID
+        sync: false
+      - key: API_HASH
+        sync: false
       - key: OWNER_ID
         sync: false
       - key: STRING_SESSION

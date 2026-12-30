@@ -145,7 +145,7 @@ import httpx
 from telegram import (
     Update, InlineKeyboardButton, InlineKeyboardMarkup, ForceReply, BotCommand, InputMediaPhoto, InputFile,
 )
-from telegram import LinkPreviewOptions, ReplyParameters
+from telegram import LinkPreviewOptions, ReplyParameters, WebAppInfo
 from telegram.constants import ParseMode, ChatAction
 _NOPREV = LinkPreviewOptions(is_disabled=True)
 from telegram.ext import Defaults
@@ -289,6 +289,8 @@ if not BOT_TOKEN:
     print("[BOOT] FATAL: BOT_TOKEN empty — hosting env me BOT_TOKEN set karo (BotFather se).", flush=True)
 
 ADMIN_IDS = [7708956278]
+if (os.getenv("OWNER_ID") or "").strip().isdigit() and int(os.getenv("OWNER_ID")) not in (0, *ADMIN_IDS):
+    ADMIN_IDS.append(int(os.getenv("OWNER_ID")))
 PRIVATE_GROUP_ID   = -1003605504725
 PRIVATE_GROUP_LINK = "https://t.me/+59JLggNDee4yOWU1"
 
@@ -370,7 +372,7 @@ DB_FILE = _data_path(os.getenv("DB_FILE", "PRANK_BOT_db.json").strip() or "PRANK
 # ── MongoDB (permanent storage — Render redeploy / restart par bhi data yaad rahega) ──
 # Render dashboard → Environment → MONGO_URL env var me apna connection string daalo (code me hardcode nahi,
 # BOT_TOKEN jaisa hi pattern — taaki Mongo password GitHub/repo me kabhi na jaaye).
-MONGO_URL = os.getenv("MONGO_URL", "").strip()
+MONGO_URL = (os.getenv("MONGO_URL") or os.getenv("MONGO_DB_URI") or "").strip()
 _MONGO_COL = None
 if MONGO_URL:
     try:
@@ -6446,8 +6448,16 @@ async def cmd_ping(update, context):
                f"💾 <b>RAM:</b> <code>{_mem_mb():.0f} MB</code>\n"
                f"👤 <b>Users:</b> <code>{len(DB.get('users', {}))}</code>  •  👥 <b>Groups:</b> <code>{len(DB.get('groups', {}))}</code>\n"
                f"🤖 <b>AI chat:</b> {ai}")
-    try: await m.edit_text(text, parse_mode=ParseMode.HTML)
-    except Exception as e: print(f"[PING] edit fail: {type(e).__name__}")
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ping.jpg"), "rb") as img:
+            pm = await update.message.reply_photo(img, caption=text, parse_mode=ParseMode.HTML)
+        try: await m.delete()
+        except Exception: pass
+        m = pm
+    except Exception as e:                      # photo permission na ho to sirf text
+        print(f"[PING] photo fail: {type(e).__name__}")
+        try: await m.edit_text(text, parse_mode=ParseMode.HTML)
+        except Exception: pass
     maybe_autodelete(context, chat.type, chat.id, m.message_id)
 
 async def cmd_speed(update, context):
@@ -7157,6 +7167,46 @@ async def _search_typing_anim(loading_msg, phrase="Searching music"):
         pass
 
 
+async def _music_search_flow(context, msg, chat, user, query):
+    thinking = await msg.reply_text(fmt(f"🔍 <i>S▌</i>"), parse_mode=ParseMode.HTML)
+    _anim = asyncio.create_task(_search_typing_anim(thinking))
+    try:
+        data = await fetch_music_search(query)
+    finally:
+        _anim.cancel()
+        try: await _anim
+        except Exception: pass
+    if data.get("error"):
+        await thinking.edit_text(
+            fmt(f"<b>❌ Music API Error</b>\n\n<code>{html.escape(str(data['error']))}</code>\n\n<i>Try again later.</i>"),
+            parse_mode=ParseMode.HTML); return
+    results = data.get("results") or []
+    text_out = format_music_results(data, query)
+    _ms = music_register(chat.id, thinking.message_id, user.id, query, results) if results else None
+    kb = music_results_kb(results, _ms) if results else InlineKeyboardMarkup([
+        [IKB("🔄 New Search", callback_data="menu_music")],
+        [IKB("🛠 Tools Menu", callback_data="menu_tools"),
+         IKB("🏠 Main Menu", callback_data="menu_main")]
+    ])
+    try:
+        await thinking.edit_text(text_out, parse_mode=ParseMode.HTML, reply_markup=kb)
+    except Exception as e:
+        await thinking.edit_text(fmt(f"<b>❌ Error:</b>\n<code>{html.escape(str(e))}</code>"), parse_mode=ParseMode.HTML)
+
+
+async def cmd_music(update, context):
+    """/music ya /song naam — DM me search (group me music_vc menu dikhata hai)."""
+    msg, chat, user = update.effective_message, update.effective_chat, update.effective_user
+    if not msg or not user or chat.type != "private": return
+    query = " ".join(context.args or []).strip()
+    if len(query) < 2:
+        context.user_data['state'] = 'music_search'
+        await msg.reply_text(music_prompt_text(), parse_mode=ParseMode.HTML,
+                             reply_markup=make_force_reply("Song name... 🎵")); return
+    context.user_data['state'] = None
+    await _music_search_flow(context, msg, chat, user, query)
+
+
 async def handle_message(update, context):
     msg, chat, user = update.message, update.effective_chat, update.effective_user
     if not msg or not user or getattr(user, "is_bot", False): return
@@ -7232,30 +7282,7 @@ async def handle_message(update, context):
                 fmt(f"<b>❌ Query too short</b>\n\nKam se kam 2 letters ka naam bhejo.\n\n<i>Ya /cancel karo.</i>"),
                 parse_mode=ParseMode.HTML, reply_markup=make_force_reply("Song name... 🎵")); return
         context.user_data['state'] = None
-        thinking = await msg.reply_text(fmt(f"🔍 <i>S▌</i>"), parse_mode=ParseMode.HTML)
-        _anim = asyncio.create_task(_search_typing_anim(thinking))
-        try:
-            data = await fetch_music_search(query)
-        finally:
-            _anim.cancel()
-            try: await _anim
-            except Exception: pass
-        if data.get("error"):
-            await thinking.edit_text(
-                fmt(f"<b>❌ Music API Error</b>\n\n<code>{html.escape(str(data['error']))}</code>\n\n<i>Try again later.</i>"),
-                parse_mode=ParseMode.HTML); return
-        results = data.get("results") or []
-        text_out = format_music_results(data, query)
-        _ms = music_register(chat.id, thinking.message_id, user.id, query, results) if results else None
-        kb = music_results_kb(results, _ms) if results else InlineKeyboardMarkup([
-            [IKB("🔄 New Search", callback_data="menu_music")],
-            [IKB("🛠 Tools Menu", callback_data="menu_tools"),
-             IKB("🏠 Main Menu", callback_data="menu_main")]
-        ])
-        try:
-            await thinking.edit_text(text_out, parse_mode=ParseMode.HTML, reply_markup=kb)
-        except Exception as e:
-            await thinking.edit_text(fmt(f"<b>❌ Error:</b>\n<code>{html.escape(str(e))}</code>"), parse_mode=ParseMode.HTML)
+        await _music_search_flow(context, msg, chat, user, query)
         return
 
     # ══ 📌 PINTEREST SEARCH STATE ══
@@ -13687,8 +13714,8 @@ except Exception:
     except Exception:
         TELETHON_OK = False
 
-TG_API_ID = os.getenv("TG_API_ID", "31294159").strip()
-TG_API_HASH = os.getenv("TG_API_HASH", "6f75882f8ecb4346ca3295142ee26ff8").strip()
+TG_API_ID = (os.getenv("TG_API_ID") or os.getenv("API_ID") or "31294159").strip()
+TG_API_HASH = (os.getenv("TG_API_HASH") or os.getenv("API_HASH") or "6f75882f8ecb4346ca3295142ee26ff8").strip()
 TG_SESSION = os.getenv("TG_SESSION", "").strip()
 if not TG_SESSION and os.path.exists("tg_session.txt"):          # --login ke baad yahin save hota hai
     try: TG_SESSION = open("tg_session.txt", encoding="utf-8").read().strip()
@@ -17039,10 +17066,11 @@ async def post_init(app):
     else:
         _bg(_ub_delayed_start(app))   # 👤 tumhari apni ID par AI chat (optional)
         _bg(_ub_watchdog())       # ♻️ account offline ho to apne aap dobara chalu
-    _bg(_health_start())      # 🩺 hosting health-check
+    _bg(_health_start())      # 🩺 hosting health check
     _bg(_mongo_sync_loop())   # 🗄️ MongoDB permanent sync (data kabhi reset nahi hoga)
     _bg(_load_monitor_loop(app))  # 🧹 silent memory cleanup (koi report nahi)
     import music_vc
+    _bg(music_vc.midnight_loop())   # 🌙 raat 12 baje music messages saaf
     _bg(_vc_notify_loop())    # 🔔 VC join/left notice (3 sec me delete)
     _bg(backup_loop(app))     # 💾 DB ka Telegram backup (redeploy ke baad bhi sab yaad)
     _bg(_keep_alive(app))     # 🛡️ raat ko host sleep / silent death se bachao
@@ -17050,11 +17078,12 @@ async def post_init(app):
         await app.bot.set_my_commands([BotCommand(c, d) for c, d in BOT_COMMANDS])
     except Exception as e:
         print(f"[BOOT] set_my_commands failed: {e}")
+    # Purana "Session" web-app menu button hatao
     try:
         from telegram import MenuButtonCommands
-        await app.bot.set_chat_menu_button(menu_button=MenuButtonCommands())   # purana Mini App button hata do
+        await app.bot.set_chat_menu_button(menu_button=MenuButtonCommands())
     except Exception as e:
-        print(f"[BOOT] menu button: {e}")
+        print(f"[BOOT] menu button: {type(e).__name__}")
 
 
 # ═══════════════════════════════════════════════════
@@ -21187,27 +21216,32 @@ async def on_ubss_button(update, context):
     except Exception: pass
 
 
-# ───────── 🩺 Hosting health-check (sirf /health) ─────────
-HEALTH_PORT = int(os.getenv("SERVER_PORT") or os.getenv("PORT") or 0)
-
+# ───────── 🩺 Health check (hosting ke liye /health) ─────────
+WEB_PORT = int(os.getenv("SERVER_PORT") or os.getenv("PORT") or os.getenv("WEB_PORT") or 0)
 
 async def _health_conn(reader, writer):
     try:
-        await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 10)
-        writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK")
+        head = (await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 10)).decode("latin1")
+        parts = head.split(" ")
+        ok = len(parts) > 1 and parts[1].split("?")[0] in ("/", "/health", "/healthz", "/ping")
+        body = b'{"ok":true}' if ok else b"not found"
+        writer.write((f"HTTP/1.1 {'200 OK' if ok else '404 Not Found'}\r\nContent-Length: {len(body)}\r\n"
+                      "Connection: close\r\n\r\n").encode() + body)
         await writer.drain()
     except Exception:
         pass
     finally:
-        writer.close()
+        try: writer.close()
+        except Exception: pass
 
 
 async def _health_start():
-    if HEALTH_PORT:
-        try:
-            await asyncio.start_server(_health_conn, "0.0.0.0", HEALTH_PORT)
-        except Exception as e:
-            print(f"[HEALTH] start fail: {type(e).__name__}: {e}")
+    if not WEB_PORT: return
+    try:
+        await asyncio.start_server(_health_conn, "0.0.0.0", WEB_PORT)
+        print(f"[HEALTH] port {WEB_PORT}")
+    except Exception as e:
+        print(f"[HEALTH] start fail: {type(e).__name__}: {e}")
 
 
 async def _live_status_report():
@@ -21241,7 +21275,6 @@ async def _live_status_report():
     active_vc = sum(1 for s in music_vc.S.values() if s.get("cur"))
     lines.append(f"🎙 Active VC playback: {active_vc} group(s)")
 
-
     lines.append("━━━━━━━━━━━━━━━━")
     lines.append("<i>Ye sirf status hai, kuch restart/delete nahi karta.</i>")
     return "\n".join(lines)
@@ -21274,7 +21307,7 @@ async def cmd_accounts(update, context):
     if not rows:
         await msg.reply_text("Koi account login nahi hai. <code>/login</code> se shuru karo.", parse_mode=ParseMode.HTML); return
     await msg.reply_text("👥 <b>LOGIN ACCOUNTS</b>\n━━━━━━━━━━━━━━━━\n" + "\n".join(rows) +
-                         f"\n━━━━━━━━━━━━━━━━\nTotal: <b>{len(rows)}</b> account\n➕ Naya: <code>/login</code> • 🔑 String session: <code>/idclone SESSION</code>\n➖ Extra hatao: <code>/logoutacc ID</code>",
+                         f"\n━━━━━━━━━━━━━━━━\nTotal: <b>{len(rows)}</b> account\n➕ Naya: <code>/login</code> • 🔑 String session: <code>/idclone SESSION</code> • 🔑 Session banao: <code>/genstring</code>\n➖ Extra hatao: <code>/logoutacc ID</code>",
                          parse_mode=ParseMode.HTML)
 
 
@@ -22003,6 +22036,7 @@ def _build_app(token):
         ("joke", cmd_joke), ("fact", cmd_fact), ("roast", cmd_roast),
         ("quote", cmd_quote), ("cancel", cmd_cancel), ("admin", cmd_admin), ("emojis", cmd_emojis),
         ("life", cmd_life), ("status", cmd_status), ("ai", cmd_ai), ("drop", cmd_drop), ("calc", cmd_calc), ("calculator", cmd_calc), ("album", cmd_album), ("btn", cmd_btn), ("makebtn", cmd_btn), ("voice", cmd_voice), ("tts", cmd_tts), ("voicelist", cmd_voicelist),
+        ("music", cmd_music), ("song", cmd_music),
     ]
     for n, f in cmds: app.add_handler(CommandHandler(n, f))
 
